@@ -11,7 +11,8 @@ window.SMDZ_CONFIG = {
     messagingSenderId: "565313610204",
     appId: "1:565313610204:web:5e4ac7bb7d3a60d7586f19"
   },
-  model: "gemini-3.8-flash",   // اسم النموذج كما في وثيقة البنية التقنية؛ غيّره إذا اختلف في Firebase
+    model: "gemini-2.5-flash",
+   // اسم النموذج كما في وثيقة البنية التقنية؛ غيّره إذا اختلف في Firebase
   recaptchaSiteKey: "",         // App Check (reCAPTCHA v3) — اختياري ومُوصى به
   sdkVersion: "12.6.0"
 };
