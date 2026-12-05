@@ -13,5 +13,7 @@ window.SMDZ_CONFIG = {
   },
   model: "gemini-3.8-flash",   // اسم النموذج كما في وثيقة البنية التقنية؛ غيّره إذا اختلف في Firebase
   recaptchaSiteKey: "",         // App Check (reCAPTCHA v3) — اختياري ومُوصى به
-  sdkVersion: "12.6.0"
+  sdkVersion: "12.6.0",
+  timeoutMs: 12000,                          // أقصى مدة لكل طلب؛ بعدها تظهر النتيجة الجاهزة فوراً
+  thinkingConfig: { thinkingBudget: 0 }      // يمنع «التفكير» الطويل لتسريع الرد؛ إن رفضه النموذج يُتجاهل تلقائياً
 };

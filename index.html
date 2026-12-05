@@ -257,7 +257,7 @@ ar: {
   loginAi:'الذكاء الاصطناعي هنا يحاكي Gemini، أما التطبيق الأصلي فيعمل عبر Firebase AI Logic.',
   signOut:'تسجيل الخروج', langBtn:'Français', langShort:'FR', cur:'د.ج', days:'يوم', save:'حفظ', cancel:'إلغاء', add:'إضافة', del:'حذف',
   copy:'نسخ', copied:'تم النسخ', stop:'إيقاف', retry:'إعادة المحاولة', regen:'توليد من جديد', thinking:'الذكاء الاصطناعي يعمل…',
-  demoTag:'نموذج تجريبي', demoNote:'الذكاء الاصطناعي غير متاح الآن، هذا المحتوى من قوالب جاهزة للعرض فقط.',
+  demoTag:'نموذج تجريبي', demoSlow:'تأخّر الذكاء الاصطناعي في الرد أو تعذّر الاتصال، فعُرضت نتيجة جاهزة بدلاً منه. أعد المحاولة بعد قليل.', demoNote:'الذكاء الاصطناعي غير متاح الآن، هذا المحتوى من قوالب جاهزة للعرض فقط.',
   nHome:'الرئيسية', nAds:'الإعلانات', nCamp:'الحملات', nPerf:'الأداء', nChat:'المساعد',
   tHome:'طوّر مشروعك', tAds:'مولّد الإعلانات', tCamp:'الحملات والجمهور', tPerf:'لوحة الأداء', tChat:'المساعد التسويقي',
   greet:n=>`مرحباً بك، ${n}`, greetSub:'لنجعل تجارتك أكثر ظهوراً اليوم.', complete:p=>`اكتمال بطاقة النشاط ${p}%`,
@@ -296,7 +296,7 @@ fr: {
   loginAi:"Ici l'IA simule Gemini ; l'application Android native utilise Firebase AI Logic.",
   signOut:'Se déconnecter', langBtn:'العربية', langShort:'عربي', cur:'DA', days:'jours', save:'Enregistrer', cancel:'Annuler', add:'Ajouter', del:'Supprimer',
   copy:'Copier', copied:'Copié', stop:'Arrêter', retry:'Réessayer', regen:'Régénérer', thinking:"L'IA réfléchit…",
-  demoTag:'Exemple de démo', demoNote:"L'IA n'est pas disponible : ce contenu vient de modèles prédéfinis, uniquement pour la démonstration.",
+  demoTag:'Exemple de démo', demoSlow:"L'IA a tardé à répondre ou la connexion a échoué : un exemple prêt à l'emploi est affiché. Réessayez dans un instant.", demoNote:"L'IA n'est pas disponible : ce contenu vient de modèles prédéfinis, uniquement pour la démonstration.",
   nHome:'Accueil', nAds:'Annonces', nCamp:'Campagnes', nPerf:'Résultats', nChat:'Assistant',
   tHome:'Développez votre projet', tAds:"Générateur d'annonces", tCamp:'Campagnes et audience', tPerf:'Tableau de performance', tChat:'Assistant marketing',
   greet:n=>`Bonjour, ${n}`, greetSub:'Rendons votre commerce plus visible aujourd\'hui.', complete:p=>`Fiche commerciale complète à ${p} %`,
@@ -466,16 +466,17 @@ function completeness(p) {
 
 /* ---------- AI layer (Claude stands in for Gemini; demo templates when unavailable) ---------- */
 const AI_HIDE = new Set(['unavailable','not_granted','sampling_disabled','capability_disabled','capability_removed','not_declared','tools_unavailable','images_unavailable']);
-const AI_SYS = "You are SmartMarket DZ, an expert marketing assistant for small shops, craftspeople, SMEs and e-merchants in Algeria. Market context: prices in Algerian dinars (DA); popular channels are Facebook, Instagram, TikTok, WhatsApp and Ouedkniss; cash on delivery is common; delivery through companies such as Yalidine and ZR Express; key seasons are Ramadan, Eid, summer wedding season and back-to-school. Never invent statistics and never promise results. Keep every budget realistic for a small business.";
+const AI_SYS = "You are SmartMarket DZ, a concise marketing assistant for small businesses in Algeria. Prices are in DA; channels: Facebook, Instagram, TikTok, WhatsApp, Ouedkniss; cash on delivery is common. Never invent statistics or promise results; keep budgets realistic. Be brief.";
 function langRule(code) {
-  if (code === 'AR') return 'Write every text value in clear Modern Standard Arabic with a warm tone that Algerian customers connect with. Do not transliterate Arabic into Latin letters.';
-  if (code === 'FR') return 'Write every text value in natural French suited to Algerian customers.';
-  return 'Write every text value in two parts: the Arabic version first, then a line break, then the French version.';
+  if (code === 'AR') return 'Write all text in clear Modern Standard Arabic, warm tone, Arabic letters only.';
+  if (code === 'FR') return 'Write all text in natural French.';
+  return 'Write each text value in Arabic, then a line break, then French.';
 }
 function profileCtx() {
   const p = prof();
   const cat = T.fr.cats[p.category] || p.category;
-  return ['Business profile:', `- Name: ${p.name || '-'}`, `- Category: ${cat}`, `- City: ${p.city || '-'}`, `- Description: ${p.description || '-'}`, `- Main products: ${p.products || '-'}`, `- Price range: ${p.priceRange || '-'}`, `- Target customers: ${p.targetCustomers || '-'}`, `- Channels: ${(p.channels || []).join(', ') || '-'}`].join('\n');
+  const f = (k, v) => (String(v || '').trim() ? `${k}: ${String(v).trim().slice(0, 160)}` : '');
+  return ['Business:', f('Name', p.name), f('Category', cat), f('City', p.city), f('About', p.description), f('Products', p.products), f('Prices', p.priceRange), f('Customers', p.targetCustomers), f('Channels', (p.channels || []).join(', '))].filter(Boolean).join('\n');
 }
 const prof = () => UI.profileDraft || DB.business_profile || {};
 const uiLangCode = () => (UI.lang === 'ar' ? 'AR' : 'FR');
@@ -501,12 +502,13 @@ async function runAI(key, { prompt, normalize, demo, save, meta }) {
   } catch (e) {
     const code = e?.code || 'upstream_error';
     if (code === 'cancelled') { UI.busy[key] = false; refreshRegion(key); return; }
-    if (AI_HIDE.has(code)) { data = demo(); isDemo = true; }
+    if (aiKind === 'gemini' && code !== 'unavailable') { console.warn('[SmartMarket] Gemini fallback:', code, e && e.message); data = demo(); isDemo = 'slow'; }
+    else if (AI_HIDE.has(code)) { data = demo(); isDemo = true; }
     else { UI.err[key] = code; UI.busy[key] = false; refreshRegion(key); return; }
   }
   UI.busy[key] = false;
   UI.res[key] = { data, demo: isDemo, meta };
-  if (save) save(data, isDemo);
+  if (save) save(data, !!isDemo);
   persist(); refreshRegion(key);
 }
 
@@ -600,12 +602,15 @@ function demoChat() {
     : `L'IA n'est pas disponible, voici une réponse de démonstration.\n\nConseil général pour ${p.name || 'votre commerce'} :\n• Choisissez une offre claire avec prix et durée\n• Publiez une vraie photo du produit avec un contact\n• Répondez aux messages en moins d'une heure`;
 }
 
-/* ---------- Gemini via Firebase AI Logic (optional) ----------
+/* ---------- Gemini via Firebase AI Logic (optional, fast-fail) ----------
    Active only when config.js defines window.SMDZ_CONFIG.firebase.
-   Exposes the same shape the app already uses:
-     g.json(prompt, {signal})                -> parsed JSON
-     g(turns, {signal, onText({text})})      -> {text}   (streaming)
-   Errors are thrown as {code, message[, text]}. */
+   - One attempt per request, hard time limit (config.timeoutMs, default 12 s).
+   - No retry loops. The only second call is a single immediate re-send without
+     thinkingConfig when the model rejects that setting (a fast 400 error).
+   - Any failure is thrown as {code,message}; the app then shows its instant fallback.
+   Same shape the app already uses:
+     g.json(prompt)                          -> parsed JSON
+     g(turns, {signal, onText({text})})      -> {text}   (streaming) */
 async function initGemini() {
   const c = window.SMDZ_CONFIG;
   if (!c || !c.firebase || !c.firebase.apiKey || String(c.firebase.apiKey).startsWith('PASTE')) return null;
@@ -618,35 +623,68 @@ async function initGemini() {
   }
   const ai = getAI(app, { backend: new GoogleAIBackend() });
   const name = c.model || 'gemini-3.8-flash';
-  const jsonModel = getGenerativeModel(ai, { model: name, generationConfig: { responseMimeType: 'application/json', temperature: 0.7 } });
+  const TMO = Math.max(3000, Number(c.timeoutMs) || 12000);   // per attempt
+  const CHAT_TOTAL = Math.max(TMO, Number(c.chatTotalMs) || 40000);
+  let thinkOK = !!c.thinkingConfig;                            // dropped for good if the model refuses it
+
+  const mk = (generationConfig, systemInstruction) => {
+    const gc = { ...(generationConfig || {}) };
+    if (thinkOK) gc.thinkingConfig = c.thinkingConfig;
+    const p = { model: name, generationConfig: gc };
+    if (systemInstruction) p.systemInstruction = systemInstruction;
+    return getGenerativeModel(ai, p, { timeout: TMO });
+  };
+  const race = (p, ms) => new Promise((res, rej) => {
+    const id = setTimeout(() => rej({ code: 'timeout', message: 'timeout after ' + ms + ' ms' }), Math.max(300, ms));
+    p.then(v => { clearTimeout(id); res(v); }, e => { clearTimeout(id); rej(e); });
+  });
+  const isThinkingErr = e => !(e && e.code === 'timeout') && /thinking|budget|INVALID_ARGUMENT|\b400\b/i.test(String((e && e.message) || e));
   const mapErr = e => {
     if (e && e.code && !e.name) return e;
     const m = String((e && e.message) || e);
-    const code = /429|quota|RESOURCE_EXHAUSTED|rate/i.test(m) ? 'rate_limited' : /SAFETY|blocked|refus/i.test(m) ? 'refused' : /fetch|network|offline/i.test(m) ? 'network' : 'upstream_error';
+    const code = /429|quota|RESOURCE_EXHAUSTED/i.test(m) ? 'rate_limited' : /SAFETY|blocked/i.test(m) ? 'refused' : /fetch|network|offline/i.test(m) ? 'network' : /abort|timeout/i.test(m) ? 'timeout' : 'upstream_error';
     return { code, message: m };
   };
   const parse = txt => {
     const s = String(txt || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
     try { return JSON.parse(s); } catch (e) { const i = s.indexOf('{'), j = s.lastIndexOf('}'); if (i >= 0 && j > i) return JSON.parse(s.slice(i, j + 1)); throw { code: 'invalid_json' }; }
   };
+  // run fn(); if the model rejects thinkingConfig, switch it off and send once more within the same time budget
+  const withThinkFallback = async (fn, t0) => {
+    try { return await fn(); }
+    catch (e) {
+      if (thinkOK && isThinkingErr(e) && TMO - (Date.now() - t0) > 2500) { thinkOK = false; return await fn(); }
+      throw e;
+    }
+  };
+
   const g = async (turns, opts = {}) => {
     const sys = turns.length && turns[0].role === 'user' ? turns[0].content : '';
-    let hist = turns.slice(1).map(x => ({ role: x.role === 'assistant' ? 'model' : 'user', parts: [{ text: x.content }] }));
+    const hist = turns.slice(1).map(x => ({ role: x.role === 'assistant' ? 'model' : 'user', parts: [{ text: x.content }] }));
     while (hist.length && hist[0].role !== 'user') hist.shift();
-    const model = getGenerativeModel(ai, { model: name, systemInstruction: sys });
-    let acc = '';
+    const t0 = Date.now(); let acc = '';
     try {
-      const r = await model.generateContentStream({ contents: hist });
-      for await (const ch of r.stream) {
+      const r = await withThinkFallback(() => race(mk(null, sys).generateContentStream({ contents: hist }), TMO - (Date.now() - t0)), t0);
+      const it = r.stream[Symbol.asyncIterator]();
+      for (;;) {
+        const left = acc ? CHAT_TOTAL - (Date.now() - t0) : TMO - (Date.now() - t0);   // first chunk: TMO, then overall cap
+        const n = await race(it.next(), left);
+        if (n.done) break;
         if (opts.signal && opts.signal.aborted) throw { code: 'cancelled', text: acc };
-        acc += ch.text(); if (opts.onText) opts.onText({ text: acc });
+        let tx = ''; try { tx = n.value.text(); } catch (e) {}
+        acc += tx; if (opts.onText) opts.onText({ text: acc });
       }
-    } catch (e) { if (e && e.code === 'cancelled') throw e; const m = mapErr(e); m.text = acc; throw m; }
+    } catch (e) {
+      if (e && e.code === 'cancelled') throw e;
+      if (acc && e && e.code === 'timeout') return { text: acc, truncated: true };   // keep what already arrived
+      const m = mapErr(e); m.text = acc; throw m;
+    }
     return { text: acc, truncated: false };
   };
   g.json = async (prompt, opts = {}) => {
-    let res;
-    try { res = await jsonModel.generateContent(prompt); } catch (e) { throw mapErr(e); }
+    const t0 = Date.now(); let res;
+    try { res = await withThinkFallback(() => race(mk({ responseMimeType: 'application/json', temperature: 0.7 }).generateContent(prompt), TMO - (Date.now() - t0)), t0); }
+    catch (e) { throw mapErr(e); }
     if (opts.signal && opts.signal.aborted) throw { code: 'cancelled' };
     return parse(res.response.text());
   };
@@ -672,7 +710,7 @@ function actHtml(key, label, act) {
 }
 const list = a => (a && a.length ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '');
 const demoBadge = d => (d ? `<span class="chip static">${t('demoTag')}</span>` : '');
-const demoBanner = d => (d ? `<div class="banner warn">${t('demoNote')}</div>` : '');
+const demoBanner = d => (d ? `<div class="banner warn">${d === 'slow' ? t('demoSlow') : t('demoNote')}</div>` : '');
 
 /* ---------- login ---------- */
 const loginNoteHtml = () => (aiKind === 'gemini' ? t('loginNoteLive') : `${t('loginNote')}<br>${t('loginAi')}`);
@@ -680,7 +718,7 @@ function loginHtml() {
   return `<main class="login">
     <button class="langbtn" data-act="lang">${ic('globe', 'sm')}${t('langBtn')}</button>
     <svg class="swoosh" viewBox="0 0 400 150" preserveAspectRatio="none" aria-hidden="true"><path d="M0 92C90 40 210 40 400 118V150H0z" fill="#0B4FD1" fill-opacity=".07"/><path d="M0 118C110 62 250 64 400 132" fill="none" stroke="#F47F06" stroke-width="7" stroke-linecap="round"/><path d="M0 132C120 84 260 88 400 144" fill="none" stroke="#2B9CFF" stroke-opacity=".8" stroke-width="2.5" stroke-linecap="round"/></svg>
-    <img class="hero-img" src="hero.webp" width="380" height="380" alt="SmartMarket DZ — Développez votre projet">
+    <img class="hero-img" src="hero.webp" width="380" height="380" alt="SmartMarket DZ — Développez votre projet" onerror="this.onerror=null;this.src='icons/icon-512.png'">
     <h1 class="sr">${t('name')}</h1><p class="tl">${t('tagline')}</p>
     <div class="stripe" aria-hidden="true"><i></i><i></i><i></i></div>
     <button class="btn gbtn" data-act="login"><b>G</b>${t('login')}</button>
@@ -948,7 +986,7 @@ function msgsHtml() {
   }).join('');
 }
 function chatInstr() {
-  return [AI_SYS, profileCtx(), `You are chatting with the owner of this business. Answer in ${UI.lang === 'ar' ? 'Arabic (clear Modern Standard Arabic, friendly to Algerian readers)' : 'French'}. Be practical and concise: short paragraphs or a few bullet points, with concrete examples adapted to this business. Ask one clarifying question only when it is really needed. Light markdown (bold, bullets) is allowed.`].join('\n\n');
+  return [AI_SYS, profileCtx(), `Chat with the business owner. Answer in ${UI.lang === 'ar' ? 'clear Modern Standard Arabic' : 'French'}. Maximum 120 words: a few short bullets or sentences with concrete examples for this business. Light markdown allowed.`].join('\n\n');
 }
 async function sendChat(text) {
   text = String(text || '').trim();
@@ -959,13 +997,13 @@ async function sendChat(text) {
   const ctl = new AbortController(); UI.ctl.chat = ctl;
   try {
     if (!sampleFn) throw { code: 'unavailable' };
-    const hist = UI.chat.slice(0, -1).filter(m => m.content).slice(-14).map(m => ({ role: m.role, content: m.content }));
+    const hist = UI.chat.slice(0, -1).filter(m => m.content).slice(-8).map(m => ({ role: m.role, content: m.content }));
     const res = await sampleFn([{ role: 'user', content: chatInstr() }, ...hist], { signal: ctl.signal, cache: false, onText: ({ text: tx }) => { reply.content = tx; paintLast(); } });
     reply.content = res.text;
   } catch (e) {
     const code = e?.code;
     if (code === 'cancelled') { reply.content = e.text || reply.content; if (!reply.content) UI.chat.splice(UI.chat.indexOf(reply), 1); }
-    else if (AI_HIDE.has(code)) { reply.content = demoChat(); reply.demo = true; }
+    else if (AI_HIDE.has(code) || aiKind === 'gemini') { if (aiKind === 'gemini') console.warn('[SmartMarket] Gemini chat fallback:', code, e && e.message); if (!reply.content) { reply.content = demoChat(); reply.demo = true; } }
     else { reply.content = e?.text || reply.content; reply.error = code || 'upstream_error'; }
   }
   UI.chatBusy = false; refreshChat(true);
@@ -1022,8 +1060,8 @@ function genAd() {
   if (!req.product.trim()) return toast(t('aNeed'));
   runAI('ad', {
     prompt: () => [AI_SYS, profileCtx(),
-      `Task: write one ready-to-publish ad for ${req.platform}. Product: ${req.product}. Price: ${req.price ? fmtR(num(req.price)) + ' DA' : 'not specified'}. Product benefits: ${req.benefits || '-'}. Tone: ${TONE_EN[req.tone]}. ${langRule(req.language)} Keep it concise and native to the platform. Include 3 to 6 relevant hashtags.`,
-      'Reply with only JSON in this shape: {"headline": string, "body": string, "callToAction": string, "hashtags": [string]}'].join('\n\n'),
+      `Task: one ready-to-publish ${req.platform} ad. Product: ${req.product}. Price: ${req.price ? fmtR(num(req.price)) + ' DA' : 'n/a'}. Benefits: ${req.benefits || '-'}. Tone: ${TONE_EN[req.tone]}. ${langRule(req.language)} Body at most 50 words. 3 to 5 hashtags.`,
+      'Reply with only JSON: {"headline": string, "body": string, "callToAction": string, "hashtags": [string]}'].join('\n\n'),
     normalize: normAd, demo: () => demoAd(req), meta: req,
     save: (data, demo) => { DB.ad_copies.unshift({ id: uid(), createdAt: Date.now(), productName: req.product, platform: req.platform, tone: req.tone, language: req.language, ...data, demo }); trim(DB.ad_copies); }
   });
@@ -1034,8 +1072,8 @@ function genPlan() {
   const dur = Math.max(3, Math.round(num(d.duration)) || 14), bud = num(d.budget);
   runAI('plan', {
     prompt: () => [AI_SYS, profileCtx(),
-      `Task: create a marketing campaign plan. Objective: ${OBJ_EN[d.objective]}. Offer or product: ${d.offer}. Budget: ${bud ? fmtR(bud) + ' DA' : 'not specified, so propose a modest realistic split'}. Duration: ${dur} days. Create 3 or 4 phases that cover all ${dur} days. Each phase has a name, days (for example "Days 1-4"), a goal, 3 or 4 concrete activities and budgetSharePercent (integers; the phases sum to 100). Add 4 to 6 short KPIs to track and 4 to 6 content ideas. ${langRule(uiLangCode())}`,
-      'Reply with only JSON in this shape: {"title": string, "summary": string, "phases": [{"name": string, "days": string, "goal": string, "activities": [string], "budgetSharePercent": number}], "kpis": [string], "contentIdeas": [string]}'].join('\n\n'),
+      `Task: short campaign plan. Objective: ${OBJ_EN[d.objective]}. Offer: ${d.offer}. Budget: ${bud ? fmtR(bud) + ' DA' : 'n/a (assume a modest budget)'}. Duration: ${dur} days. Exactly 3 phases covering all ${dur} days; each with name, days (like "Days 1-4"), goal, 2 activities, budgetSharePercent (integers summing to 100). Then 3 KPIs and 3 content ideas. Keep every item under 12 words. ${langRule(uiLangCode())}`,
+      'Reply with only JSON: {"title": string, "summary": string, "phases": [{"name": string, "days": string, "goal": string, "activities": [string], "budgetSharePercent": number}], "kpis": [string], "contentIdeas": [string]}'].join('\n\n'),
     normalize: normPlan, demo: () => demoPlan({ ...d, duration: dur }), meta: { budget: bud },
     save: (data, demo) => { DB.campaigns.unshift({ id: uid(), createdAt: Date.now(), objective: d.objective, budgetDa: bud, durationDays: dur, demo, ...data }); trim(DB.campaigns); }
   });
@@ -1044,8 +1082,8 @@ function genAud() {
   const d = { ...UI.drafts.aud };
   runAI('aud', {
     prompt: () => [AI_SYS, profileCtx(),
-      `Task: suggest 2 or 3 distinct target audience segments for this business${d.product.trim() ? ' and this product or offer: ' + d.product : ''}. Each segment has a name, ageRange, gender, locations (areas of Algeria), 3 to 5 interests, the best platforms, a messageAngle (the idea that will speak to them) and bestPostingTimes. ${langRule(uiLangCode())}`,
-      'Reply with only JSON in this shape: {"segments": [{"name": string, "ageRange": string, "gender": string, "locations": string, "interests": [string], "platforms": [string], "messageAngle": string, "bestPostingTimes": string}]}'].join('\n\n'),
+      `Task: exactly 2 target audience segments for this business${d.product.trim() ? ' and product: ' + d.product : ''}. Each: name, ageRange, gender, locations (Algeria), 3 interests, platforms, messageAngle, bestPostingTimes. Keep every item under 10 words. ${langRule(uiLangCode())}`,
+      'Reply with only JSON: {"segments": [{"name": string, "ageRange": string, "gender": string, "locations": string, "interests": [string], "platforms": [string], "messageAngle": string, "bestPostingTimes": string}]}'].join('\n\n'),
     normalize: normAud, demo: demoAud,
     save: (data, demo) => { DB.audience_profiles.unshift({ id: uid(), createdAt: Date.now(), product: d.product, demo, ...data }); trim(DB.audience_profiles); }
   });
@@ -1053,9 +1091,9 @@ function genAud() {
 function genIns() {
   if (!DB.performance_logs.length) return;
   runAI('ins', {
-    prompt: () => [AI_SYS, profileCtx(), 'Campaign results (DA = Algerian dinars; ROAS = revenue divided by spend):\n' + statsText(),
-      `Task: analyse these results for the business owner. Be specific, reference the numbers, and give practical next steps. Do not invent data that is not above. ${langRule(uiLangCode())}`,
-      'Reply with only JSON in this shape: {"summary": string, "strengths": [string], "weaknesses": [string], "recommendations": [string], "nextBestAction": string}'].join('\n\n'),
+    prompt: () => [AI_SYS, profileCtx(), 'Results (DA = dinars; ROAS = revenue/spend):\n' + statsText(),
+      `Task: analyse these results. Cite the numbers, invent nothing. summary under 40 words, 2 strengths, 2 weaknesses, 3 recommendations, one nextBestAction, each under 15 words. ${langRule(uiLangCode())}`,
+      'Reply with only JSON: {"summary": string, "strengths": [string], "weaknesses": [string], "recommendations": [string], "nextBestAction": string}'].join('\n\n'),
     normalize: normIns, demo: demoIns
   });
 }

@@ -1,7 +1,10 @@
 /* SmartMarket DZ — service worker: network first, cache fallback (works offline) */
-const VER = 'smdz-v1';
+const VER = 'smdz-v2';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'hero.webp', 'config.js', 'icons/icon-192.png', 'icons/icon-512.png'];
-self.addEventListener('install', e => { e.waitUntil(caches.open(VER).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
+self.addEventListener('install', e => {
+  // cache each file on its own: one missing file must not break the whole install
+  e.waitUntil(caches.open(VER).then(c => Promise.allSettled(SHELL.map(u => c.add(u)))).then(() => self.skipWaiting()));
+});
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VER).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
